@@ -546,8 +546,11 @@ select{-webkit-appearance:none;appearance:none;height:42px;padding-right:36px;li
 .shot-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .shot-acts .sp{flex:1}
 /* 預約紀錄：搜尋孩子姓名 */
-.bk-search{position:relative;width:min(260px,100%)}
-.bk-search input{height:36px;padding:6px 14px;border-radius:999px}
+.bk-head{justify-content:flex-end}
+.bk-tools{flex-wrap:nowrap;align-items:center}
+.bk-tools .btn.small{height:32px;padding-block:0}
+.bk-search{position:relative;width:180px}
+.bk-search input{width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--surface);height:32px;padding:4px 14px;border-radius:999px;font-size:.8125rem}
 .sres{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:min(380px,calc(100vw - 48px));max-height:360px;overflow-y:auto;background:var(--surface);border-radius:var(--r);padding:6px;box-shadow:0 0 0 1px var(--line),0 16px 32px -16px rgba(28,28,30,.3)}
 .sres-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:center;width:100%;text-align:left;border:0;background:none;border-radius:10px;padding:8px 10px;cursor:pointer;color:var(--ink);font:inherit}
 .sres-item:hover{background:var(--subtle)}
@@ -557,4 +560,5 @@ select{-webkit-appearance:none;appearance:none;height:42px;padding-right:36px;li
 .sres-st{grid-column:3;grid-row:1;font-size:.75rem;color:var(--muted);white-space:nowrap}
 .sres-item.is-past .sres-nm,.sres-item.is-past .sres-when{color:var(--faint)}
 .sres-none{padding:8px 10px}
-@media (max-width:560px){.bk-search{flex:1}.sres{left:0;right:auto;width:100%}}
+@media (max-width:560px){.bk-search{flex:1;width:auto}.sres{left:0;right:auto;width:100%}}
+@media (max-width:820px){.bk-search input{font-size:16px}}

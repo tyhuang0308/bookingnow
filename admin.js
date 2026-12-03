@@ -260,7 +260,6 @@ async function saveStaff() {
 }
 
 /* ---------- 預約紀錄（月曆） ---------- */
-function upcoming() { const t = today(); return (S.data.bookings || []).filter(b => b.status === 'booked' && b.date >= t); }
 function bookedOn(date) {
   return (S.data.bookings || []).filter(b => b.status === 'booked' && b.date === date && (S.filter === 'all' || b.staffId === S.filter))
     .sort((a, b) => a.start - b.start);
@@ -268,7 +267,7 @@ function bookedOn(date) {
 function extrasOn(date) { return ((S.data.rooms || {})[date] || {}).extra || []; }
 function renderBookings() {
   const el = $('a-bookings'); if (!el) return;
-  const t = today(), all = upcoming(), todayN = all.filter(b => b.date === t).length;
+  const t = today();
   const minM = U.adminFrom().slice(0, 7);
   if (!S.bkMonth) S.bkMonth = t.slice(0, 7);
   if (S.bkMonth < minM) S.bkMonth = minM;
@@ -326,8 +325,8 @@ function renderBookings() {
 
   // 重畫時保留搜尋框的游標，避免打字打到一半被打斷
   const ae = document.activeElement, keep = ae && ae.id === 'a-search' ? [ae.selectionStart, ae.selectionEnd] : null;
-  el.innerHTML = `<div class="bk-head"><p class="stat">今天 <b>${todayN}</b> 筆 · 即將到來共 <b>${all.length}</b> 筆</p>
-    <div class="topnav"><button type="button" class="btn ghost small" data-act="bk-today">今天</button>
+  el.innerHTML = `<div class="bk-head">
+    <div class="topnav bk-tools"><button type="button" class="btn ghost small" data-act="bk-today">今天</button>
       <div class="bk-search"><input type="search" id="a-search" placeholder="搜尋孩子姓名" autocomplete="off" aria-label="搜尋孩子姓名" value="${esc(S.q || '')}"><div id="a-sres" class="sres" hidden></div></div></div></div>
     <div class="monthbar">
       <button type="button" class="arrow" data-act="bkm" data-n="-1" ${S.bkMonth <= minM ? 'disabled' : ''} aria-label="上一個月">‹</button>
@@ -614,8 +613,7 @@ function renderSummer() {
   }
   detail += '</div>';
 
-  const mine = up.filter(b => asMine(asOf(b))).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
-  el.innerHTML = `<div class="sm-mine"><span class="hint">你負責的評估：</span>${mine.length ? mine.map(b => `<button type="button" class="chip" data-act="sm-go" data-d="${b.date}">${shortDate(b.date)} ${fmt(b.start)} ${esc(b.name)}</button>`).join('') : '<span class="hint">目前沒有</span>'}</div>
+  el.innerHTML = `
     <div class="monthbar">
       <button type="button" class="arrow" data-act="smm" data-n="-1" ${S.smMonth <= minM ? 'disabled' : ''} aria-label="上一個月">‹</button>
       <span class="mname">${y} 年 ${m} 月</span>

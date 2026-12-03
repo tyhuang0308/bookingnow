@@ -308,7 +308,7 @@ function renderBookings() {
         : `<button type="button" class="btn ghost small" data-act="reopen" data-d="${day}" data-s="${b.start}" data-e="${b.end}">重新開放此時段</button>`);
       const sel = S.person && S.person.id === b.id ? ' class="is-sel"' : '';
       detail += `<tr data-act="person" data-id="${esc(b.id)}"${sel}><td class="tm">${fmt(b.start)}–${fmt(b.end)}</td><td class="st"><span class="dot" style="background:${color(st && st.color)}"></span> ${esc(st ? st.name : b.staffName)}</td>
-        <td><button type="button" class="pname" data-act="person" data-id="${esc(b.id)}" title="查看這位受試者的所有預約">${esc(b.name)}</button>${b.round ? `<span class="tag">${U.roundLabel(b.round)}</span>` : ''}${b.createdBy ? '<span class="tag">後台代約</span>' : ''}<div class="nt">${esc(b.phone)}${b.email ? '<br>' + esc(b.email) : ''}</div></td>
+        <td><button type="button" class="pname" data-act="person" data-id="${esc(b.id)}" title="查看這位受試者的所有預約">${esc(b.name)}</button>${b.round ? `<span class="tag">${U.roundLabel(b.round)}</span>` : ''}${lenMismatch(b) ? '<span class="tag tag-warn">時長需調整</span>' : ''}${b.createdBy ? '<span class="tag">後台代約</span>' : ''}<div class="nt">${esc(b.phone)}${b.email ? '<br>' + esc(b.email) : ''}</div></td>
         <td><div class="nt mono">${esc(b.code || '')}</div>${sync}${asTag(b) ? `<div class="as-row">${asTag(b)}</div>` : ''}</td>
         <td class="ac">${S.confirm === k
           ? `<span class="confirm">取消這筆？<button type="button" class="btn danger small" data-act="bk-cancel" data-id="${esc(b.id)}">確定取消</button><button type="button" class="btn ghost small" data-act="confirm-no">保留</button></span>`
@@ -794,6 +794,85 @@ function ensureLookups() {
   }).catch(() => { /* 下次開啟後台再試 */ }).finally(() => { lookupBusy = false; });
 }
 
+/* ---------- 依日期自動排序第幾次評估 ----------
+   家長修改日期或時間後，同一位孩子（孩子姓名＋電話相同）的第1～3次評估可能順序錯亂，或出現兩個第2次。
+   後台開著時，系統會自動依日期先後重新排成第1、2、3次；時長也跟著次數調整（第一次較短）。
+   「加評」與沒有填第幾次的舊預約不參與排序；同一位孩子超過3筆時不自動處理，留給研究人員判斷。 */
+const isRegular = b => b.status === 'booked' && [1, 2, 3].includes(Number(b.round));
+const byTimeB = (a, c) => a.date.localeCompare(c.date) || a.start - c.start;
+const pKey = b => U.lookupName(b.name) + '|' + U.lookupPhone(b.phone);
+/** 依日期先後應該是第幾次：從原本最小的次數開始往後排（例如第1次在系統外做過，就從第2次排起），最多到第3次 */
+function wantRounds(list) {
+  const n = list.length; if (!n || n > 3) return null;
+  let base = Math.min(...list.map(b => Number(b.round)));
+  if (base + n - 1 > 3) base = 4 - n;
+  return list.map((_, i) => base + i);
+}
+const needsRenumber = list => { const w = wantRounds(list); return !!w && list.some((b, i) => Number(b.round) !== w[i]); };
+/** 延長時長前，確認不會和這位研究人員的其他預約（含間隔）、共用場地、休假或開放時段結束時間衝突 */
+function canResize(st, b, newEnd) {
+  if (newEnd <= b.end) return true;
+  const buf = Math.max(0, num(st.buffer, 0)), others = adminSlots(b.id).filter(x => x.date === b.date);
+  if (others.some(x => x.staffId === st.id && b.start < x.end + buf && x.start - buf < newEnd)) return false;
+  const extras = (S.data.rooms && S.data.rooms[b.date] && S.data.rooms[b.date].extra) || [];
+  if (!U.roomFree(b.start, newEnd, others, extras)) return false;
+  if ((st.closedTimes || []).some(x => x.d === b.date && toMin(x.s) < newEnd && b.start < toMin(x.e))) return false;
+  const r = ((st.weekly && st.weekly[U.parseD(b.date).getDay()]) || []).find(x => toMin(x.s) <= b.start && b.end <= toMin(x.e));
+  return !(r && newEnd > toMin(r.e));
+}
+let fixBusy = false;
+const fixTried = {};
+async function autoRenumber() {
+  if (fixBusy || !S.data || isSummer()) return;
+  const t = today(), groups = {};
+  (S.data.bookings || []).filter(isRegular).forEach(b => { (groups[pKey(b)] = groups[pKey(b)] || []).push(b); });
+  const sig = l => l.map(b => [b.id, b.round, b.date, b.start, b.end].join(':')).join(',');
+  // 只處理還有未來預約的孩子；同一組資料只試一次，避免改不動時一直重試
+  const todo = Object.values(groups).filter(l => l.some(b => b.date >= t)).map(l => l.sort(byTimeB))
+    .filter(l => needsRenumber(l) && !fixTried[sig(l)]);
+  if (!todo.length) return;
+  fixBusy = true; let any = false;
+  try { for (const l of todo) { fixTried[sig(l)] = 1; if (await fixPerson(l[0])) any = true; } }
+  finally { fixBusy = false; if (any) setTimeout(autoRenumber, 1500); }
+}
+async function fixPerson(b0) {
+  // 用這位孩子的完整紀錄（包含後台月曆沒有載入的兩個月前紀錄）來排
+  const hist = await store.personBookings(String(b0.name || '').trim(), String(b0.phone || '').trim()).catch(() => []);
+  const m = {};
+  (hist || []).forEach(b => { m[b.id] = b; });
+  (S.data.bookings || []).forEach(b => { m[b.id] = b; });
+  const list = Object.values(m).filter(b => isRegular(b) && pKey(b) === pKey(b0)).sort(byTimeB);
+  const want = wantRounds(list); if (!want) return false;
+  const t = today(); let changed = 0, stuck = 0;
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i], r = want[i];
+      if (Number(b.round) === r) continue;
+      const st = aStaff().find(s => s.id === b.staffId);
+      // 時長跟著次數調整：只調整未來的預約，而且原本是標準長度（不是自訂時間）
+      if (st && b.date >= t) {
+        const len = b.end - b.start, newLen = U.durOf(st, r);
+        if (len === U.durOf(st, b.round) && newLen !== len) {
+          if (canResize(st, b, b.start + newLen)) {
+            await store.moveBooking({ booking: { id: b.id, staffId: b.staffId, date: b.date, start: b.start, end: b.end, slotKey: b.slotKey, code: b.code }, staff: st, date: b.date, start: b.start, end: b.start + newLen, sameDay: adminSlots(b.id).filter(x => x.date === b.date), custom: true });
+          } else stuck++;
+        }
+      }
+      await store.updateBookingInfo(b.id, { round: r });
+      changed++;
+    }
+  } catch (e) { U.toast(`${b0.name} 的評估次數沒有排序成功：${U.errMsg(e)}`); return changed > 0; }
+  if (changed) U.toast(`已依日期重新排序 ${b0.name} 的評估次數` + (stuck ? `，有 ${stuck} 筆排不下新的時長，請手動調整` : ''));
+  return changed > 0;
+}
+/** 時長和第幾次不符（例如第2次卻只有第一次的長度）：在預約紀錄標示，提醒研究人員調整 */
+function lenMismatch(b) {
+  const st = aStaff().find(s => s.id === b.staffId), r = Number(b.round);
+  if (!st || ![1, 2, 3].includes(r) || U.durOf(st, 1) === U.durOf(st, 2)) return false;
+  const len = b.end - b.start, other = U.durOf(st, r === 1 ? 2 : 1);
+  return len === other && len !== U.durOf(st, r);
+}
+
 /* ---------- 登入流程 ---------- */
 function startData() {
   if (S.unsub) S.unsub();
@@ -803,7 +882,7 @@ function startData() {
     S.data = { staff: st.staff || [], bookings: st.bookings || [], admins: st.admins || [], adminNames: st.adminNames || {}, adminRoles: st.adminRoles || {}, calendars: st.calendars || {}, calendarsUnavailable: !!st.calendarsUnavailable, rooms: st.rooms || {}, lineStaff: st.lineStaff || {},
       assists: st.assistUnavailable ? null : (st.assists || {}), assistUnavailable: !!st.assistUnavailable };
     if (first) render(); else onData();
-    if (!isSummer()) ensureLookups();
+    if (!isSummer()) { ensureLookups(); autoRenumber(); }
   }, err => { S.loadErr = U.errMsg(err); if (!S.data) render(); else U.toast(S.loadErr); });
 }
 store.onAuth(user => {

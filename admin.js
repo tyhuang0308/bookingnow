@@ -275,7 +275,6 @@ function renderBookings() {
   if (!S.bkDay) S.bkDay = t;
   const [y, m] = S.bkMonth.split('-').map(Number);
   const daysIn = new Date(y, m, 0).getDate(), lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
-  const opts = aStaff().map(s => `<option value="${esc(s.id)}" ${S.filter === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
   const sColor = id => { const st = aStaff().find(s => s.id === id); return color(st && st.color); };
 
   let cal = ORDER.map(d => `<div class="bkc-wh">${WD[d]}</div>`).join('') + '<div class="bkc-out"></div>'.repeat(lead);
@@ -308,7 +307,7 @@ function renderBookings() {
         : `<button type="button" class="btn ghost small" data-act="reopen" data-d="${day}" data-s="${b.start}" data-e="${b.end}">重新開放此時段</button>`);
       const sel = S.person && S.person.id === b.id ? ' class="is-sel"' : '';
       detail += `<tr data-act="person" data-id="${esc(b.id)}"${sel}><td class="tm">${fmt(b.start)}–${fmt(b.end)}</td><td class="st"><span class="dot" style="background:${color(st && st.color)}"></span> ${esc(st ? st.name : b.staffName)}</td>
-        <td><button type="button" class="pname" data-act="person" data-id="${esc(b.id)}" title="查看這位受試者的所有預約">${esc(b.name)}</button>${b.round ? `<span class="tag">${U.roundLabel(b.round)}</span>` : ''}${lenMismatch(b) ? '<span class="tag tag-warn">時長需調整</span>' : ''}${b.createdBy ? '<span class="tag">後台代約</span>' : ''}<div class="nt">${esc(b.phone)}${b.email ? '<br>' + esc(b.email) : ''}</div></td>
+        <td><button type="button" class="pname" data-act="person" data-id="${esc(b.id)}" title="查看這位受試者的所有預約">${esc(b.name)}</button>${b.round ? `<span class="tag">${U.roundLabel(b.round)}</span>` : ''}${b.createdBy ? '<span class="tag">後台代約</span>' : ''}<div class="nt">${esc(b.phone)}${b.email ? '<br>' + esc(b.email) : ''}</div></td>
         <td><div class="nt mono">${esc(b.code || '')}</div>${sync}${asTag(b) ? `<div class="as-row">${asTag(b)}</div>` : ''}</td>
         <td class="ac">${S.confirm === k
           ? `<span class="confirm">取消這筆？<button type="button" class="btn danger small" data-act="bk-cancel" data-id="${esc(b.id)}">確定取消</button><button type="button" class="btn ghost small" data-act="confirm-no">保留</button></span>`
@@ -325,9 +324,11 @@ function renderBookings() {
   }
   detail += '</div>';
 
+  // 重畫時保留搜尋框的游標，避免打字打到一半被打斷
+  const ae = document.activeElement, keep = ae && ae.id === 'a-search' ? [ae.selectionStart, ae.selectionEnd] : null;
   el.innerHTML = `<div class="bk-head"><p class="stat">今天 <b>${todayN}</b> 筆 · 即將到來共 <b>${all.length}</b> 筆</p>
-    <div class="topnav"><label class="field" style="flex-direction:row;align-items:center;gap:8px"><span>顯示</span><select id="a-filter"><option value="all">全部人員</option>${opts}</select></label>
-    <button type="button" class="btn ghost small" data-act="export">匯出 CSV</button></div></div>
+    <div class="topnav"><button type="button" class="btn ghost small" data-act="bk-today">今天</button>
+      <div class="bk-search"><input type="search" id="a-search" placeholder="搜尋孩子姓名" autocomplete="off" aria-label="搜尋孩子姓名" value="${esc(S.q || '')}"><div id="a-sres" class="sres" hidden></div></div></div></div>
     <div class="monthbar">
       <button type="button" class="arrow" data-act="bkm" data-n="-1" ${S.bkMonth <= minM ? 'disabled' : ''} aria-label="上一個月">‹</button>
       <span class="mname">${y} 年 ${m} 月</span>
@@ -335,6 +336,24 @@ function renderBookings() {
     </div>
     <div class="bkc">${cal}</div>
     ${detail}`;
+  renderSearch();
+  if (keep) { const i = $('a-search'); i.focus(); try { i.setSelectionRange(keep[0], keep[1]); } catch (e) { /* 略過 */ } }
+}
+/* 搜尋孩子姓名：列出這個孩子的預約（未來的在前），點一下跳到那一天並打開受試者預約進度 */
+function renderSearch() {
+  const el = $('a-sres'); if (!el) return;
+  const q = U.lookupName(S.q || '');
+  if (!q || S.qClosed) { el.hidden = true; el.innerHTML = ''; return; }
+  const t = today();
+  const list = (S.data.bookings || []).filter(b => b.status === 'booked' && U.lookupName(b.name).includes(q))
+    .sort((a, b) => ((b.date >= t) - (a.date >= t)) || (a.date >= t ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)) || a.start - b.start).slice(0, 30);
+  el.hidden = false;
+  el.innerHTML = list.length ? list.map(b => {
+    const st = aStaff().find(s => s.id === b.staffId), past = b.date < t;
+    return `<button type="button" class="sres-item${past ? ' is-past' : ''}" data-act="pp-go" data-id="${esc(b.id)}" data-d="${esc(b.date)}">
+      <span class="dot" style="background:${color(st && st.color)}"></span><span class="sres-nm">${esc(b.name)}${b.round ? `<span class="tag">${U.roundLabel(b.round)}</span>` : ''}</span>
+      <span class="sres-when">${ppDate(b.date)} ${fmt(b.start)}–${fmt(b.end)}${past ? '　已結束' : ''}</span><span class="sres-st">${esc(st ? st.name : b.staffName)}</span></button>`;
+  }).join('') : '<p class="hint sres-none">找不到這個孩子的預約</p>';
 }
 /* ---------- 受試者預約進度（點選預約紀錄的某一筆時，在旁邊顯示同一位受試者的所有預約） ---------- */
 /* 同一位受試者＝孩子姓名＋聯絡電話相同（忽略空格、+886 等寫法差異）；只有姓名或只有電話相同的列為「可能相關」 */
@@ -722,19 +741,6 @@ async function saveBkForm() {
   } catch (e) { f.err = U.errMsg(e); }
   renderBookings();
 }
-function exportCSV() {
-  const list = (S.data.bookings || []).slice().sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
-  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const head = ['日期', '開始', '結束', '研究人員', '孩子姓名', '第幾次評估', '電話', 'Email', '備註', '狀態', '預約代碼', '建立方式', '暑研', '負責的學弟妹'];
-  const lines = [head.map(q).join(',')].concat(list.map(b => { const a = asOf(b) || {}; return [b.date, fmt(b.start), fmt(b.end), b.staffName, b.name, Number(b.round) === U.EXTRA ? '加評' : (b.round || ''), b.phone, b.email, b.note, b.status === 'booked' ? '已預約' : '已取消', b.code, b.createdBy ? '後台代約' : '家長預約', a.need ? '是' : '', a.need && a.helper ? asName(a) : ''].map(q).join(','); }));
-  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = '預約紀錄-' + today() + '.csv';
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  U.toast('已匯出 ' + list.length + ' 筆（最近兩週起的紀錄）');
-}
-
 /* ---------- 研究人員帳號 ---------- */
 function renderAccounts() {
   const el = $('a-accounts'); if (!el) return;
@@ -843,7 +849,7 @@ async function fixPerson(b0) {
   (S.data.bookings || []).forEach(b => { m[b.id] = b; });
   const list = Object.values(m).filter(b => isRegular(b) && pKey(b) === pKey(b0)).sort(byTimeB);
   const want = wantRounds(list); if (!want) return false;
-  const t = today(); let changed = 0, stuck = 0;
+  const t = today(); let changed = 0;
   try {
     for (let i = 0; i < list.length; i++) {
       const b = list[i], r = want[i];
@@ -855,24 +861,15 @@ async function fixPerson(b0) {
         if (len === U.durOf(st, b.round) && newLen !== len) {
           if (canResize(st, b, b.start + newLen)) {
             await store.moveBooking({ booking: { id: b.id, staffId: b.staffId, date: b.date, start: b.start, end: b.end, slotKey: b.slotKey, code: b.code }, staff: st, date: b.date, start: b.start, end: b.start + newLen, sameDay: adminSlots(b.id).filter(x => x.date === b.date), custom: true });
-          } else stuck++;
+          }
         }
       }
       await store.updateBookingInfo(b.id, { round: r });
       changed++;
     }
   } catch (e) { U.toast(`${b0.name} 的評估次數沒有排序成功：${U.errMsg(e)}`); return changed > 0; }
-  if (changed) U.toast(`已依日期重新排序 ${b0.name} 的評估次數` + (stuck ? `，有 ${stuck} 筆排不下新的時長，請手動調整` : ''));
   return changed > 0;
 }
-/** 時長和第幾次不符（例如第2次卻只有第一次的長度）：在預約紀錄標示，提醒研究人員調整 */
-function lenMismatch(b) {
-  const st = aStaff().find(s => s.id === b.staffId), r = Number(b.round);
-  if (!st || ![1, 2, 3].includes(r) || U.durOf(st, 1) === U.durOf(st, 2)) return false;
-  const len = b.end - b.start, other = U.durOf(st, r === 1 ? 2 : 1);
-  return len === other && len !== U.durOf(st, r);
-}
-
 /* ---------- 登入流程 ---------- */
 function startData() {
   if (S.unsub) S.unsub();
@@ -913,7 +910,7 @@ document.addEventListener('click', async e => {
     case 'atab': if (isSummer() && b.dataset.v !== 'summer') break; if (S.atab === 'staff') readEditor(); if (S.bkForm) readBkForm(); S.atab = b.dataset.v; S.confirm = null; render(); break;
     case 'ask': S.confirm = b.dataset.k; rerenderConfirm(); break;
     case 'confirm-no': S.confirm = null; rerenderConfirm(); break;
-    case 'export': exportCSV(); break;
+    case 'bk-today': S.bkDay = today(); S.bkMonth = today().slice(0, 7); S.confirm = null; renderBookings(); break;
     case 'as-need': case 'as-off': {
       const bk = (S.data.bookings || []).find(x => x.id === b.dataset.id); if (!bk) break;
       const on = b.dataset.act === 'as-need';
@@ -947,6 +944,7 @@ document.addEventListener('click', async e => {
     case 'pp-go': {
       const d = b.dataset.d, id = b.dataset.id;
       if (S.bkForm) readBkForm();
+      if (b.classList.contains('sres-item')) { S.q = ''; openPerson(id); }
       if (S.person) S.person.id = id;
       S.bkDay = d; S.bkMonth = d.slice(0, 7); S.confirm = null;
       // 有篩選研究人員時，這筆可能被藏起來，改回顯示全部人員
@@ -1055,13 +1053,15 @@ document.addEventListener('click', async e => {
       renderStaffList(); renderEditor(); break;
   }
 });
-document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if ($('shot-ov')) closeShot(); else if (S.person) closePerson(); });
+document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if ($('shot-ov')) closeShot(); else if (e.target && e.target.id === 'a-search' && S.q) { S.q = ''; e.target.value = ''; renderSearch(); } else if (S.person) closePerson(); });
+// 搜尋結果：點其他地方時收起來，回到搜尋框時再打開
+document.addEventListener('click', e => { if ($('a-sres') && !(e.target.closest && e.target.closest('.bk-search'))) { S.qClosed = true; renderSearch(); } });
+document.addEventListener('focusin', e => { if (e.target && e.target.id === 'a-search') { S.qClosed = false; renderSearch(); } });
 // 點截圖預覽外面的暗色區域也可以關閉
 document.addEventListener('click', e => { if (e.target && e.target.id === 'shot-ov') closeShot(); });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.classList && t.classList.contains('day-on')) { readEditor(); const d = t.dataset.day; if (t.checked && !S.draft.weekly[d].length) S.draft.weekly[d] = [{ s: '09:00', e: '12:00' }]; renderEditor(); return; }
-  if (t.id === 'a-filter') { S.filter = t.value; renderBookings(); }
   if (t.classList && t.classList.contains('role-sel')) {
     const em = t.dataset.v, role = t.value;
     t.disabled = true;
@@ -1072,6 +1072,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'a-search') { S.q = t.value; S.qClosed = false; renderSearch(); return; }
   if (t.closest && t.closest('#ed-form')) { readEditor(); updatePreview(); $('ed-err').textContent = ''; return; }
   if (t.id === 'acct-new') $('acct-err').textContent = '';
   if (t.closest && t.closest('#bk-form') && t.id !== 'bf-date') { readBkForm(); if (S.bkForm) S.bkForm.err = ''; const er = $('bf-err'); if (er) er.textContent = ''; }

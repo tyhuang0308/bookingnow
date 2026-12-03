@@ -282,7 +282,7 @@ function renderBookings() {
     const cls = ['bkc-day', d === t ? 'is-today' : '', d < t ? 'is-past' : ''].join(' ');
     cal += `<button type="button" class="${cls}" data-act="bk-day" data-d="${d}" aria-pressed="${d === S.bkDay}" aria-label="${dLabel(d)}，${list.length} 筆預約">
       <span class="bkc-top"><span class="bkc-n">${i}</span>${list.length ? `<span class="bkc-count">${list.length}</span>` : ''}</span>
-      <span class="bkc-items">${list.slice(0, 3).map(b => { const a = asOf(b), who = a && a.need && a.helper ? esc(asName(a)) + '負責' : '';
+      <span class="bkc-items">${list.slice(0, 3).map(b => { const a = asOf(b), who = a && a.need && a.helper ? esc(asName(a)) : '';
         return `<span class="bkc-item${who ? ' has-who' : ''}"><span class="dot" style="background:${sColor(b.staffId)}"></span><span class="bkc-txt"><span class="mono">${fmt(b.start)}</span> ${esc(b.name)}${Number(b.round) === U.EXTRA ? ' 加評' : (b.round || '')}${who ? ` · <span class="as-who">${who}</span>` : ''}</span></span>`; }).join('')}${list.length > 3 ? `<span class="bkc-more">還有 ${list.length - 3} 筆</span>` : ''}${ex ? '<span class="bkc-more">已加開場地</span>' : ''}${(() => { const n = d >= t && S.data.assists ? list.filter(asOpen).length : 0; return n ? `<span class="bkc-more as-miss">暑研等待回覆 ${n}</span>` : ''; })()}</span>
     </button>`;
   }
@@ -387,7 +387,7 @@ function ppState(b) {
 }
 function ppItem(b, p, showWho) {
   const st = aStaff().find(s => s.id === b.staffId), stt = ppState(b);
-  const as = asOf(b), asTxt = as && as.need && b.status === 'booked' ? (as.helper ? esc(asName(as)) + '負責' : '暑研等待回覆') : '';
+  const as = asOf(b), asTxt = as && as.need && b.status === 'booked' ? (as.helper ? '暑研 ' + esc(asName(as)) : '暑研等待回覆') : '';
   const meta = [esc(st ? st.name : b.staffName), U.roundLabel(b.round), asTxt, showWho ? esc(b.name) + ' · ' + esc(b.phone) : ''].filter(Boolean).join(' · ');
   const inner = `<span class="dot" style="background:${color(st && st.color)}"></span><span class="pp-when">${ppDate(b.date)} ${fmt(b.start)}–${fmt(b.end)}</span><span class="pill ${stt.cls}">${stt.txt}</span><span class="pp-meta">${meta}</span>`;
   const cls = `pp-item${b.id === p.id ? ' is-cur' : ''}${b.status !== 'booked' ? ' is-off' : ''}`;
@@ -548,7 +548,7 @@ function asWas(a) {
 function asTag(b) {
   const a = asOf(b); if (!a || !a.need) return '';
   if (!a.helper) return '<span class="as-tag wait">等待回覆</span>';
-  return `<span class="as-tag ok">${esc(asName(a))}負責</span>${asChanged(a, b) ? '<span class="as-tag warn">時間已改，待重新確認</span>' : ''}`;
+  return `<span class="as-tag ok">${esc(asName(a))}</span>${asChanged(a, b) ? '<span class="as-tag warn">時間已改，待重新確認</span>' : ''}`;
 }
 /** 需要協助、還沒有人接（或時間改過待重新確認）的預約 */
 const asOpen = b => { const a = asOf(b); return !!(a && a.need && (!a.helper || asChanged(a, b))); };
@@ -575,7 +575,7 @@ function renderSummer() {
   const daysIn = new Date(y, m, 0).getDate(), lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
   const staffOf = id => aStaff().find(s => s.id === id);
   const on = d => all.filter(b => b.date === d).sort((a, b) => a.start - b.start);
-  const word = b => { const a = asOf(b); return !a.helper ? '等待回覆' : asChanged(a, b) ? '待確認' : esc(asName(a)) + '負責'; };
+  const word = b => { const a = asOf(b); return !a.helper ? '等待回覆' : asChanged(a, b) ? '待確認' : esc(asName(a)); };
 
   let cal = ORDER.map(d => `<div class="bkc-wh">${WD[d]}</div>`).join('') + '<div class="bkc-out"></div>'.repeat(lead);
   for (let i = 1; i <= daysIn; i++) {
